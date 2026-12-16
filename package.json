@@ -1,8 +1,16 @@
 {
-  "name": "custom-web-proxy-backend",
-  "version": "1.0.0",
+  "name": "embedengine",
+  "version": "2.0.0",
+  "private": true,
+  "description": "EmbedEngine web proxy (app + proxy server)",
   "main": "server.js",
   "scripts": {
     "start": "node server.js"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "dependencies": {
+    "acorn": "^8.14.0"
   }
 }
