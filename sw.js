@@ -1,4 +1,4 @@
-const RENDER_BACKEND = "https://embedengine.onrender.com";
+const RENDER_BACKEND = "https://public-embedengine.onrender.com";
 
 self.addEventListener("install", () => self.skipWaiting());
 self.addEventListener("activate", (event) => event.waitUntil(self.clients.claim()));
