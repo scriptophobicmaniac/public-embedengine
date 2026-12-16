@@ -1,1 +1,1 @@
-https://pubic-embedengine.netlify.app
+https://public-embedengine.netlify.app
