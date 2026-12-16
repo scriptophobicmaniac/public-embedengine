@@ -3,6 +3,8 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <!-- Only used when this page is hosted somewhere other than the proxy server. -->
+  <meta name="ee-backend" content="https://public-embedengine.onrender.com" />
   <title>EmbedEngine</title>
   <style>
     :root {
@@ -142,6 +144,7 @@
     }
 
     .nav-btn {
+      flex-shrink: 0;
       width: 34px;
       height: 34px;
       border-radius: 8px;
@@ -174,6 +177,7 @@
 
     #url-input {
       flex: 1;
+      min-width: 0;
       background: transparent;
       border: none;
       color: var(--text-main);
@@ -181,7 +185,7 @@
       outline: none;
     }
 
-    #go-btn {
+    #go-btn, .btn-primary {
       padding: 0 16px;
       height: 34px;
       border-radius: 8px;
@@ -194,17 +198,8 @@
       transition: background 0.15s;
     }
 
-    #go-btn:hover { background: var(--accent-hover); }
+    #go-btn:hover, .btn-primary:hover { background: var(--accent-hover); }
 
-    #sw-badge {
-      font-size: 11px;
-      padding: 4px 8px;
-      border-radius: 6px;
-      background: var(--bg-surface);
-      border: 1px solid var(--border);
-      color: var(--text-muted);
-      user-select: none;
-    }
     #viewport-container {
       flex: 1;
       position: relative;
@@ -266,6 +261,7 @@
 
     .home-search input {
       flex: 1;
+      min-width: 0;
       background: transparent;
       border: none;
       padding: 10px 14px;
@@ -429,6 +425,13 @@
       color: var(--text-main);
       cursor: pointer;
     }
+
+    @media (hover: none) { .shortcut-delete { display: flex; } }
+    @media (max-width: 560px) {
+      #toolbar { gap: 5px; padding: 8px; }
+      .nav-btn { width: 30px; }
+      #go-btn { display: none; }
+    }
   </style>
 </head>
 <body>
@@ -444,10 +447,10 @@
     <button class="nav-btn" title="Reload" onclick="reloadActiveTab()">↻</button>
     <button class="nav-btn" title="Home" onclick="goHome()">⌂</button>
     <div id="url-box">
-      <input id="url-input" type="text" placeholder="Search or enter website address..." />
+      <input id="url-input" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Search or enter website address..." />
     </div>
     <button id="go-btn" onclick="navigateFromBar()">Go</button>
-    <span id="sw-badge">SW: Init</span>
+    <button class="nav-btn" title="Fullscreen" onclick="fullscreenActiveTab()">⛶</button>
   </div>
 
   <div id="viewport-container">
@@ -456,7 +459,7 @@
       <div class="hero-sub">Fast, tabbed web proxy browser</div>
 
       <div class="home-search">
-        <input id="home-input" type="text" placeholder="Enter URL (e.g. wikipedia.org) or search..." />
+        <input id="home-input" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Enter URL (e.g. wikipedia.org) or search..." />
         <button onclick="navigateFromHome()">Browse</button>
       </div>
 
@@ -474,19 +477,19 @@
       <input id="sc-url" type="text" placeholder="URL (e.g. https://wikipedia.org)" />
       <div class="modal-actions">
         <button class="btn-secondary" onclick="closeShortcutModal()">Cancel</button>
-        <button id="go-btn" onclick="saveNewShortcut()">Save</button>
+        <button class="btn-primary" onclick="saveNewShortcut()">Save</button>
       </div>
     </div>
   </div>
   <script>
-    // Replace with your Render backend URL
-    const RENDER_BACKEND = "https://public-embedengine.onrender.com";
+    // Empty when the proxy server serves this page itself.
+    const BACKEND = (document.querySelector('meta[name="ee-backend"]').content || location.origin).replace(/\/+$/, "");
 
-    const swBadge = document.getElementById("sw-badge");
-    if ("serviceWorker" in navigator) {
-      navigator.serviceWorker.register("./sw.js")
-        .then(() => { swBadge.textContent = "SW: Active"; })
-        .catch(() => { swBadge.textContent = "SW: Off"; });
+    // Remove the old version's service worker if this page is hosted elsewhere.
+    if (BACKEND !== location.origin && "serviceWorker" in navigator) {
+      navigator.serviceWorker.getRegistrations()
+        .then(list => list.forEach(r => { if (r.active && r.active.scriptURL.endsWith("/sw.js")) r.unregister(); }))
+        .catch(() => {});
     }
 
     let tabs = [];
@@ -494,12 +497,18 @@
     let tabCounter = 0;
 
     const defaultShortcuts = [
-      { name: "Wikipedia", url: "https://wikipedia.org" },
+      { name: "Veck.io", url: "https://veck.io" },
+      { name: "Poxel.io", url: "https://poxel.io" },
+      { name: "TopGames", url: "https://topgames.gg" },
       { name: "DuckDuckGo", url: "https://duckduckgo.com" },
-      { name: "Example", url: "https://example.com" }
+      { name: "Wikipedia", url: "https://wikipedia.org" }
     ];
 
-    let shortcuts = JSON.parse(localStorage.getItem("embedengine_shortcuts")) || defaultShortcuts;
+    let shortcuts = defaultShortcuts;
+    try {
+      const saved = JSON.parse(localStorage.getItem("embedengine_shortcuts"));
+      if (Array.isArray(saved)) shortcuts = saved;
+    } catch {}
 
     const tabBar = document.getElementById("tab-bar");
     const newTabBtn = document.getElementById("new-tab-btn");
@@ -508,17 +517,18 @@
     const urlInput = document.getElementById("url-input");
     const homeInput = document.getElementById("home-input");
 
+    // Links open directly. Everything else is searched on DuckDuckGo.
     function formatUrl(raw) {
-      let url = raw.trim();
-      if (!url) return "";
-      if (!/^https?:\/\//i.test(url)) {
-        if (url.includes(".") && !url.includes(" ")) {
-          url = "https://" + url;
-        } else {
-          url = "https://duckduckgo.com" + encodeURIComponent(url);
-        }
-      }
-      return url;
+      const text = raw.trim();
+      if (!text) return "";
+      const isLink = /^https?:\/\/\S+$/i.test(text);
+      const isDomain = /^([a-z0-9-]+\.)+[a-z][a-z0-9-]+(:\d+)?([/?#]\S*)?$/i.test(text);
+      const isIp = /^(\d{1,3}\.){3}\d{1,3}(:\d+)?([/?#]\S*)?$/.test(text);
+      try {
+        if (isLink) return new URL(text).href;
+        if (isDomain || isIp) return new URL("https://" + text).href;
+      } catch {}
+      return "https://duckduckgo.com/?q=" + encodeURIComponent(text);
     }
 
     function getDomainName(url) {
@@ -536,12 +546,18 @@
       const iframe = document.createElement("iframe");
       iframe.className = "tab-frame";
       iframe.id = "frame-" + id;
+      iframe.allow = "fullscreen; autoplay; gamepad; pointer-lock; keyboard-lock; clipboard-read; clipboard-write; accelerometer; gyroscope; screen-wake-lock";
+      iframe.allowFullscreen = true;
+      // No top-navigation permission, so a site cannot replace EmbedEngine.
+      iframe.setAttribute("sandbox", "allow-scripts allow-same-origin allow-forms allow-pointer-lock allow-modals allow-popups allow-downloads allow-orientation-lock allow-presentation");
       viewportContainer.appendChild(iframe);
 
       const tabObj = {
         id,
         title: "New Tab",
         url: "",
+        history: [], // addresses visited in this tab
+        pos: -1,
         iframe
       };
 
@@ -617,16 +633,21 @@
       });
     }
 
-    function loadUrlInTab(id, rawUrl) {
+    let loadCounter = 0;
+
+    function loadUrlInTab(id, rawUrl, keepHistory) {
       const target = formatUrl(rawUrl);
       if (!target) return;
 
       const tab = tabs.find(t => t.id === id);
       if (!tab) return;
 
+      if (!keepHistory) remember(tab, target);
+      tab.loading = true;
+
       tab.url = target;
       tab.title = getDomainName(target);
-      tab.iframe.src = `${RENDER_BACKEND}/proxy?url=${encodeURIComponent(target)}`;
+      tab.iframe.src = `${BACKEND}/__ee/go?${++loadCounter}#${encodeURIComponent(target)}`;
 
       if (activeTabId === id) {
         homeScreen.classList.remove("active");
@@ -654,26 +675,57 @@
       switchTab(tab.id);
     }
 
-    function goBack() {
-      const tab = tabs.find(t => t.id === activeTabId);
-      if (tab && tab.url) {
-        try { tab.iframe.contentWindow.history.back(); } catch {}
-      }
+    function remember(tab, url) {
+      if (tab.history[tab.pos] === url) return;
+      tab.history.length = tab.pos + 1;
+      tab.history.push(url);
+      tab.pos++;
     }
 
-    function goForward() {
+    function step(by) {
       const tab = tabs.find(t => t.id === activeTabId);
-      if (tab && tab.url) {
-        try { tab.iframe.contentWindow.history.forward(); } catch {}
-      }
+      if (!tab) return;
+      const pos = tab.url ? tab.pos + by : tab.pos; // from Home, Back returns to the last page
+      if (!tab.history[pos]) return;
+      tab.pos = pos;
+      loadUrlInTab(tab.id, tab.history[pos], true);
     }
+
+    function goBack() { step(-1); }
+    function goForward() { step(1); }
 
     function reloadActiveTab() {
       const tab = tabs.find(t => t.id === activeTabId);
-      if (tab && tab.url) {
-        tab.iframe.src = tab.iframe.src;
-      }
+      if (tab && tab.url) loadUrlInTab(tab.id, tab.url, true);
     }
+
+    function fullscreenActiveTab() {
+      const tab = tabs.find(t => t.id === activeTabId);
+      if (!tab || !tab.url) return;
+      const request = tab.iframe.requestFullscreen || tab.iframe.webkitRequestFullscreen;
+      if (request) request.call(tab.iframe);
+      tab.iframe.focus();
+    }
+
+    // Proxied pages report where they are and ask for new tabs.
+    window.addEventListener("message", e => {
+      if (e.origin !== BACKEND || !e.data || typeof e.data.url !== "string") return;
+      const tab = tabs.find(t => t.iframe.contentWindow === e.source);
+      if (!tab || !tab.url || !/^https?:\/\//i.test(e.data.url)) return;
+
+      if (e.data.__ee === "open") {
+        createTab(e.data.url);
+      } else if (e.data.__ee === "nav") {
+        // The first report after a load may be a redirect, so it replaces the entry.
+        if (tab.loading) tab.history[tab.pos] = e.data.url;
+        else remember(tab, e.data.url);
+        tab.loading = false;
+        tab.url = e.data.url;
+        tab.title = String(e.data.title || "") || getDomainName(tab.url);
+        if (tab.id === activeTabId && document.activeElement !== urlInput) urlInput.value = tab.url;
+        renderTabs();
+      }
+    });
 
     urlInput.addEventListener("keydown", e => { if (e.key === "Enter") navigateFromBar(); });
     homeInput.addEventListener("keydown", e => { if (e.key === "Enter") navigateFromHome(); });
